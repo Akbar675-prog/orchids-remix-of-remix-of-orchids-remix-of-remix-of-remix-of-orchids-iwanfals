@@ -413,15 +413,16 @@ Sent an attachment`
 
                 dataStream.writeData({ type: "search", query: displayQuery, messageGroupId: message_group_id })
                 
-                const searchResults = await searchGoogle(searchQuery)
-                  if (searchResults.length > 0) {
-                    const searchContext = searchResults
-                      .map((res, i) => `[${i + 1}] ${res.title}\nSource: ${res.link}\nSnippet: ${res.snippet}`)
+                const searchResponse = await searchGoogle(searchQuery)
+                const searchResultsList = searchResponse.results || []
+                  if (searchResultsList.length > 0) {
+                    const searchContext = searchResultsList
+                      .map((res: any, i: number) => `[${i + 1}] ${res.title}\nURL: ${res.link}\nSnippet: ${res.snippet}`)
                       .join("\n\n")
                     
-                    dataStream.writeData({ type: "search_results", results: searchResults, messageGroupId: message_group_id })
+                    dataStream.writeData({ type: "search_results", results: searchResultsList, messageGroupId: message_group_id })
                     
-                    prompt = `${prompt}\n\nSearch Results:\n${searchContext}\n\nInstructions: Gunakan hasil pencarian di atas untuk menjawab pertanyaan pengguna. Anda WAJIB menyertakan sumber (sitasi) menggunakan URL langsung tanpa kurung siku (contoh: https://example.com), bukan format [1] atau [https://...]. Berikan jawaban yang akurat berdasarkan sumber tersebut.`
+                    prompt = `${prompt}\n\nSearch Results:\n${searchContext}\n\nInstructions: Gunakan hasil pencarian di atas untuk menjawab pertanyaan pengguna secara akurat. Kamu WAJIB menyertakan sitasi inline menggunakan format [nomor](URL) di dalam teks jawaban. Contoh: "Indonesia memiliki populasi lebih dari 270 juta jiwa [1](https://example.com/article)." Setiap klaim atau fakta dari hasil pencarian HARUS disertai sitasi [nomor](URL) yang sesuai. Gunakan nomor yang cocok dengan hasil pencarian di atas.`
                     
                     dataStream.writeData({ type: "search_complete", messageGroupId: message_group_id })
                   }
@@ -541,8 +542,7 @@ Sent an attachment`
                   },
                 }
 
-                  // Primary: Groq (llama-3.3-70b-versatile) for ALL models
-                  // Note: Gemini key is currently blocked, so Groq is primary
+                  // Primary: Groq (llama-3.3-70b-versatile) - Gemini key has quota issues
                   const result = streamText({
                     model: openproviders("llama-3.3-70b-versatile" as any),
                     ...streamOptions,

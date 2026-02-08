@@ -5,6 +5,25 @@ export function LinkMarkdown({
 }: React.ComponentProps<"a">) {
   if (!href) return <span {...props}>{children}</span>
 
+  // Check if this is an inline citation like [1], [2], etc.
+  const childText = typeof children === "string" ? children : 
+    Array.isArray(children) ? children.join("") : String(children ?? "")
+  const isCitation = /^\d+$/.test(childText.trim())
+
+  if (isCitation) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center justify-center no-underline align-super text-[10px] font-semibold text-primary/80 hover:text-primary bg-primary/10 hover:bg-primary/20 rounded-full size-4 leading-none transition-colors duration-150 ml-0.5"
+        title={href}
+      >
+        {childText.trim()}
+      </a>
+    )
+  }
+
   // Check if href is a valid URL
   let domain = ""
   try {

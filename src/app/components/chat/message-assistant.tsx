@@ -311,14 +311,10 @@ export function MessageAssistant({
             )}
 
 
-        {sources && sources.length > 0 && <SourcesList sources={sources} />}
+          {sources && sources.length > 0 && <SourcesList sources={sources} />}
 
-          {searchResults.length > 0 && !isLastStreaming && (
-            <SearchResultsBadge results={searchResults} className="mt-2" />
-          )}
-
-          {Boolean(isLastStreaming || contentNullOrEmpty) ? null : (
-            <MessageActions
+            {Boolean(isLastStreaming || contentNullOrEmpty) ? null : (
+              <MessageActions
               className={cn(
                 "-ml-2 flex gap-0"
               )}
@@ -412,10 +408,14 @@ export function MessageAssistant({
                   )}
                 </button>
               </MessageAction>
-            </MessageActions>
-          )}
+              </MessageActions>
+            )}
 
-          <Drawer open={isDislikeOpen} onOpenChange={setIsDislikeOpen}>
+            {searchResults.length > 0 && !isLastStreaming && (
+              <SearchResultsBadge results={searchResults} className="mt-1" />
+            )}
+
+            <Drawer open={isDislikeOpen} onOpenChange={setIsDislikeOpen}>
             <DrawerContent>
               <div className="mx-auto w-full max-w-lg">
                 <DrawerHeader>
