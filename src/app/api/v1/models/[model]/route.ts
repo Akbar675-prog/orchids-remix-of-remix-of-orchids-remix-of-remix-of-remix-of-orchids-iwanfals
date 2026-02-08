@@ -3,6 +3,7 @@ import { createGroq } from "@ai-sdk/groq"
 import { generateText } from "ai"
 import { NextRequest, NextResponse } from "next/server"
 import { nanoid } from "nanoid"
+import { openproviders } from "@/lib/openproviders"
 
 export const maxDuration = 60
 
@@ -83,12 +84,28 @@ export async function POST(
     const isThinkingModel = model.includes("gemini-3") || model.includes("thinking") || model.includes("flash")
     const modelVersion = model.replace(":generateContent", "").replace("models/", "")
 
-    const { text, usage } = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
-      messages,
-      maxTokens: generationConfig?.maxOutputTokens || 2048,
-      temperature: generationConfig?.temperature || 0.7,
-    })
+    let text: string;
+    let usage: any;
+    try {
+      const genResult = await generateText({
+        model: openproviders("gemini-3-flash-preview" as any),
+        messages,
+        maxTokens: generationConfig?.maxOutputTokens || 2048,
+        temperature: generationConfig?.temperature || 0.7,
+      })
+      text = genResult.text
+      usage = genResult.usage
+    } catch (err) {
+      console.error("Gemini 3 Flash error, falling back to Groq:", err)
+      const genResult = await generateText({
+        model: groq("llama-3.3-70b-versatile"),
+        messages,
+        maxTokens: generationConfig?.maxOutputTokens || 2048,
+        temperature: generationConfig?.temperature || 0.7,
+      })
+      text = genResult.text
+      usage = genResult.usage
+    }
 
     const promptTokens = usage?.promptTokens || Math.ceil(messages.reduce((acc: number, m: any) => acc + m.content.length / 4, 0))
     const completionTokens = usage?.completionTokens || Math.ceil(text.length / 4)

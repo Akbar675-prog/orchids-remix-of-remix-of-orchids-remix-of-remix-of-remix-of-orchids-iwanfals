@@ -5,6 +5,7 @@ import { getModelInfo } from "@/lib/models"
 import { getPersonaPrompt } from "@/lib/models/personas"
 import { createGuestServerClient } from "@/lib/supabase/server-guest"
 import { checkRateLimit } from "@/lib/rate-limit"
+import { openproviders } from "@/lib/openproviders"
 
 const groq = createGroq({
   apiKey: process.env.GROQ_API_KEY,
@@ -225,19 +226,44 @@ async function handleRequest(req: Request, method: "GET" | "POST") {
       // Log request before streaming (basic log)
       await logApiUsage(keyId, userId, modelId)
 
-      const result = streamText({
+      let result;
+      try {
+        result = streamText({
+          model: openproviders("gemini-3-flash-preview" as any),
+          system: systemPrompt,
+          messages: convertToCoreMessages(messages),
+        })
+      } catch (err) {
+        console.error("Gemini 3 Flash stream error, falling back to Groq:", err)
+        result = streamText({
+          model: groq("llama-3.3-70b-versatile"),
+          system: systemPrompt,
+          messages: convertToCoreMessages(messages),
+        })
+      }
+      return result.toDataStreamResponse()
+    }
+
+    let text: string;
+    let rawUsage: any;
+    try {
+      const genResult = await generateText({
+        model: openproviders("gemini-3-flash-preview" as any),
+        system: systemPrompt,
+        messages: convertToCoreMessages(messages),
+      })
+      text = genResult.text
+      rawUsage = genResult.usage
+    } catch (err) {
+      console.error("Gemini 3 Flash generate error, falling back to Groq:", err)
+      const genResult = await generateText({
         model: groq("llama-3.3-70b-versatile"),
         system: systemPrompt,
         messages: convertToCoreMessages(messages),
       })
-      return result.toDataStreamResponse()
+      text = genResult.text
+      rawUsage = genResult.usage
     }
-
-    const { text, usage: rawUsage } = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
-      system: systemPrompt,
-      messages: convertToCoreMessages(messages),
-    })
 
     // Override promptTokens to only count user messages (not system prompt)
     const userInputTokens = estimateUserInputTokens(messages)

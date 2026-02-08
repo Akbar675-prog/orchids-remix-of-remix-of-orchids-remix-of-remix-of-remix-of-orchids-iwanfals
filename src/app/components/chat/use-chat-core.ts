@@ -147,6 +147,24 @@ export function useChatCore({
     prevChatIdRef.current = chatId
   }, [chatId, messages.length, setMessages])
 
+  // Handle generated title from data stream
+  const titleUpdatedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!data || data.length === 0) return
+    for (const item of data as any[]) {
+      if (
+        item?.type === "generated_title" &&
+        item.title &&
+        item.chatId &&
+        titleUpdatedRef.current !== item.chatId
+      ) {
+        titleUpdatedRef.current = item.chatId
+        updateTitle(item.chatId, item.title)
+        break
+      }
+    }
+  }, [data, updateTitle])
+
   // Submit action
   const submit = useCallback(async () => {
     setIsSubmitting(true)

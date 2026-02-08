@@ -1,6 +1,5 @@
 // Force re-evaluation of dependencies
-import { groq } from "@ai-sdk/groq"
-import { streamText, convertToCoreMessages, createDataStreamResponse, smoothStream, generateObject } from "ai"
+import { streamText, convertToCoreMessages, createDataStreamResponse, smoothStream } from "ai"
 import { openproviders } from "@/lib/openproviders"
 import {
   incrementMessageCount,
@@ -17,7 +16,6 @@ import { classifyIntent } from "@/lib/intent-classifier"
 import Groq from "groq-sdk"
 import { generateImageId, saveImageFromPollinations } from "@/lib/server/images/save-image"
 import type { Message } from "@/app/types/api.types"
-import { z } from "zod"
 
 import { headers } from "next/headers"
 
@@ -26,6 +24,94 @@ export const maxDuration = 60
 const groqClient = new Groq({
   apiKey: process.env.GROQ_API_KEY,
 })
+
+// Second Groq client for meta-tasks (title generation, search query)
+const groqMeta = new Groq({
+  apiKey: process.env.GROQ_API_KEY_2 || process.env.GROQ_API_KEY,
+})
+
+async function generateConversationTitle(
+  messages: { role: string; content: string }[]
+): Promise<string> {
+  try {
+    const firstFew = messages
+      .slice(0, 3)
+      .map((m) => `${m.role}: ${m.content}`)
+      .join("\n")
+
+    const completion = await groqMeta.chat.completions.create({
+      model: "llama-3.1-8b-instant",
+      messages: [
+        {
+          role: "system",
+          content: `Kamu adalah pembuat judul percakapan. Buat judul yang sangat singkat, deskriptif, maksimal 6 kata, dalam bahasa yang sama dengan user. Contoh:
+- "Hi" → "Salam Pembuka"
+- "Siapa presiden Indonesia sekarang?" → "Presiden Indonesia Saat Ini"
+- "How to center a div?" → "Centering a Div in CSS"
+- "Buatkan kode Python calculator" → "Kalkulator Python Sederhana"
+Jangan tambah tanda kutip atau penjelasan ekstra. Output HANYA judul saja.`,
+        },
+        {
+          role: "user",
+          content: `Buat judul untuk percakapan berikut:\n\n${firstFew}`,
+        },
+      ],
+      temperature: 0.4,
+      max_tokens: 30,
+    })
+
+    return (
+      completion.choices[0]?.message?.content?.trim() || "Percakapan Baru"
+    )
+  } catch (err) {
+    console.error("Failed to generate title:", err)
+    return ""
+  }
+}
+
+async function generateOptimizedSearchQuery(
+  userMessage: string,
+  dateStr: string
+): Promise<{ searchQuery: string; displayQuery: string }> {
+  try {
+    const completion = await groqMeta.chat.completions.create({
+      model: "llama-3.1-8b-instant",
+      messages: [
+        {
+          role: "system",
+          content: `Kamu adalah pembuat search query yang optimal. Ubah pertanyaan user menjadi dua query:
+1. searchQuery: Query teknis bahasa Inggris untuk Google (tambah tahun jika relevan).
+2. displayQuery: Query bahasa Indonesia untuk tampilan UI, WAJIB diakhiri "... Di 2026..."
+
+Output HARUS dalam format JSON: {"searchQuery":"...","displayQuery":"..."}
+Jangan tambah penjelasan apapun selain JSON.
+
+Contoh:
+User: "Siapa presiden inggris saat ini?"
+{"searchQuery":"current Prime Minister of United Kingdom 2026","displayQuery":"siapa itu presiden inggris? Di 2026..."}
+
+User: "API ENDPOINT AI gratis seperti openrouter?"
+{"searchQuery":"free AI API endpoints alternative to OpenRouter 2026","displayQuery":"endpoint AI gratis mirip openrouter... Di 2026..."}
+
+Tanggal: ${dateStr}`,
+        },
+        { role: "user", content: userMessage },
+      ],
+      temperature: 0.3,
+      max_tokens: 150,
+    })
+
+    const raw = completion.choices[0]?.message?.content?.trim() || ""
+    const parsed = JSON.parse(raw)
+    return {
+      searchQuery: parsed.searchQuery || userMessage,
+      displayQuery: parsed.displayQuery || userMessage,
+    }
+  } catch (err) {
+    console.error("Failed to generate search query via Groq:", err)
+    return { searchQuery: userMessage, displayQuery: userMessage }
+  }
+}
 
 async function getGeoLocation(ip: string) {
   try {
@@ -317,42 +403,13 @@ Sent an attachment`
               let displayQuery = originalQuery
               
                 try {
-                  const { object: queries } = await generateObject({
-                    model: groq("llama-3-8b-8192"),
-                    schema: z.object({
-                      searchQuery: z.string().describe("Query teknis bahasa Inggris untuk pencarian (optimized)"),
-                      displayQuery: z.string().describe("Query bahasa Indonesia untuk tampilan UI (cantik, ada konteks 2026)"),
-                    }),
-                      prompt: `Tugas Anda adalah membuat query pencarian Google yang sangat profesional, cerdas, dan efektif berdasarkan pesan pengguna.
-
-Anda harus menghasilkan dua jenis query:
-1. searchQuery: Query teknis dalam bahasa Inggris untuk mendapatkan hasil global terbaik.
-2. displayQuery: Query dalam bahasa Indonesia yang ramah pengguna untuk ditampilkan di UI (Mencari {displayQuery}...). 
-
-ATURAN DISPLAY QUERY (SANGAT PENTING):
-- ANDA WAJIB menambahkan kata "... Di 2026..." di bagian paling akhir setiap displayQuery, TANPA KECUALI.
-- Buat query yang cantik dan sopan dalam Bahasa Indonesia.
-- Jangan gunakan tanda kutip di awal dan akhir query.
-
-Konteks Waktu Sekarang: ${now.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-
-Contoh:
-Pesan: "Siapa presiden inggris saat ini?"
-searchQuery: "current Prime Minister of United Kingdom 2026"
-displayQuery: "siapa itu presiden inggris? Di 2026..."
-
-  Pesan: "Saya mau API ENDPOINT AI gratis seperti openrouter, visora, ai studio google, bisa dicari?"
-  searchQuery: "free AI API endpoints alternative to OpenRouter Visora Google AI Studio Gemini 2026"
-  displayQuery: "endpoint AI gratis mirip openrouter, visora, dan ai studio gemini dari google... Di 2026..."
-
-Pesan: ${originalQuery}`,
-                  })
-                
-                searchQuery = queries.searchQuery
-                displayQuery = queries.displayQuery
-              } catch (err) {
-                console.error("Failed to optimize search query:", err)
-              }
+                  const dateStr = now.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+                  const optimized = await generateOptimizedSearchQuery(originalQuery, dateStr)
+                  searchQuery = optimized.searchQuery
+                  displayQuery = optimized.displayQuery
+                } catch (err) {
+                  console.error("Failed to optimize search query:", err)
+                }
 
                 dataStream.writeData({ type: "search", query: displayQuery, messageGroupId: message_group_id })
                 
@@ -390,6 +447,21 @@ Pesan: ${originalQuery}`,
                 }
 
                 finalSystemPrompt += "\n\nCRITICAL: The user has requested to generate an image. I have already triggered the image generation tool. DO NOT say you cannot generate images. Respond ONLY with a very short and friendly confirmation in Indonesian (max 15 words) like 'Tentu, ini gambar [deskripsi] yang kamu minta:'."
+              }
+
+              // Generate conversation title for first message (async, non-blocking)
+              const userMessages = messages.filter((m: { role: string }) => m.role === "user")
+              if (userMessages.length <= 1) {
+                generateConversationTitle(
+                  messages.map((m: { role: string; content: string }) => ({
+                    role: m.role,
+                    content: typeof m.content === "string" ? m.content : "",
+                  }))
+                ).then((title) => {
+                  if (title) {
+                    dataStream.writeData({ type: "generated_title", title, chatId })
+                  }
+                })
               }
 
                 const streamOptions = {
@@ -469,62 +541,12 @@ Pesan: ${originalQuery}`,
                   },
                 }
 
-                let result;
-                
-                // Determine the best Groq model for the request
-                const getGroqModel = (requestedModel: string) => {
-                  const lowerModel = requestedModel.toLowerCase();
-                  if (lowerModel.includes('gemini')) return null; // Don't use Groq for Gemini
-                  if (lowerModel.includes('llama')) return "llama-3.3-70b-versatile";
-                  if (lowerModel.includes('mixtral')) return "mixtral-8x7b-32768";
-                  if (lowerModel.includes('gemma')) return "gemma2-9b-it";
-                  if (lowerModel.includes('deepseek')) return "llama-3.3-70b-versatile";
-                  if (lowerModel.includes('xvai')) return "llama-3.3-70b-versatile";
-                  if (lowerModel.includes('grok')) return "llama-3.3-70b-versatile";
-                  if (lowerModel.includes('claude')) return "llama-3.3-70b-versatile";
-                  if (lowerModel.includes('gpt')) return "llama-3.3-70b-versatile";
-                  return "llama-3.3-70b-versatile";
-                };
-
-                const groqModel = getGroqModel(model);
-
-                try {
-                  if (groqModel) {
-                    // Primary: Force Groq API for most models
-                    result = streamText({
-                      model: openproviders(groqModel as any),
-                      ...streamOptions,
-                    })
-                  } else {
-                    // Use the requested model directly via openproviders (for Gemini, etc.)
-                    // Special handling for Gemini 3 requested by user
-                    let apiKey = undefined;
-                    if (model.includes('gemini-3')) {
-                      apiKey = "AIzaSyBWNCkGKv_aVJ3WkD1X_1SKsNiPsjD0kMc";
-                    }
-
-                    result = streamText({
-                      model: openproviders(model as any, undefined, apiKey),
-                      ...streamOptions,
-                    })
-                  }
-                } catch (err) {
-                  console.error(`Groq error for model ${groqModel}, trying fallback:`, err)
-                  try {
-                    // Fallback: Ensure stability with Llama 3.3 70B on Groq
-                    result = streamText({
-                      model: openproviders("llama-3.3-70b-versatile" as any),
-                      ...streamOptions,
-                    })
-                  } catch (err2) {
-                    console.error("Critical Groq failure, falling back to OpenRouter:", err2)
-                    // Final safety fallback: OpenRouter Gemini 2.0 Flash
-                    result = streamText({
-                      model: openproviders("google/gemini-2.0-flash-exp:free" as any),
-                      ...streamOptions,
-                    })
-                  }
-                }
+                  // Primary: Groq (llama-3.3-70b-versatile) for ALL models
+                  // Note: Gemini key is currently blocked, so Groq is primary
+                  const result = streamText({
+                    model: openproviders("llama-3.3-70b-versatile" as any),
+                    ...streamOptions,
+                  })
 
 
               result.mergeIntoDataStream(dataStream)
