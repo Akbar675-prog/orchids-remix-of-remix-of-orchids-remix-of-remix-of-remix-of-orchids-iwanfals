@@ -879,21 +879,28 @@ const MemoizedMarkdownBlock = memo(
   function MarkdownBlock({
     content,
     components = INITIAL_COMPONENTS,
+    isStreaming = false,
   }: {
     content: string
     components?: Partial<Components>
+    isStreaming?: boolean
   }) {
     return (
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         components={components}
+        disallowedElements={isStreaming ? ["table", "blockquote"] : undefined}
       >
         {content}
       </ReactMarkdown>
     )
   },
   function propsAreEqual(prevProps, nextProps) {
-    return prevProps.content === nextProps.content
+    // During streaming, only re-render if content changed significantly or streaming ended
+    if (prevProps.isStreaming && nextProps.isStreaming) {
+      return false // Always re-render during streaming for smooth character updates
+    }
+    return prevProps.content === nextProps.content && prevProps.isStreaming === nextProps.isStreaming
   }
 )
 
@@ -924,6 +931,7 @@ MemoizedMarkdownBlock.displayName = "MemoizedMarkdownBlock"
         <MemoizedMarkdownBlock
           content={processedChildren}
           components={components}
+          isStreaming={isStreaming}
         />
       </div>
     )

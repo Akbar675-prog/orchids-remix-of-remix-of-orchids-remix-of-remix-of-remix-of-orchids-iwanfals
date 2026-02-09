@@ -295,16 +295,27 @@ export function useChatCore({
 
         for await (const part of stream) {
           if (part.type === 'text') {
-            const words = part.text.split(/(\s+)/);
-            for (const word of words) {
-              assistantContent += word;
-              setMessages((prev) => 
-                prev.map(m => m.id === assistantId ? { ...m, content: assistantContent } : m)
-              );
-                  if (word.trim().length > 0) {
-                    await new Promise(resolve => setTimeout(resolve, 30));
-                  }
-
+            // Character-by-character streaming for smooth display with batch updates
+            const batch = [];
+            for (const char of part.text) {
+              assistantContent += char;
+              batch.push(char);
+              
+              // Batch updates every 1-2 characters for performance
+              if (batch.length >= 1) {
+                await new Promise(resolve => {
+                  requestAnimationFrame(() => {
+                    setMessages((prev) => 
+                      prev.map(m => m.id === assistantId ? { ...m, content: assistantContent } : m)
+                    );
+                    resolve(null);
+                  });
+                });
+                batch.length = 0;
+              }
+              
+              // 5ms delay per character for smooth typing effect
+              await new Promise(resolve => setTimeout(resolve, 5));
             }
           }
         }
@@ -657,16 +668,27 @@ export function useChatCore({
 
             for await (const part of stream) {
               if (part.type === 'text') {
-                const words = part.text.split(/(\s+)/);
-                for (const word of words) {
-                  assistantContent += word;
-                  setMessages((prev) => 
-                    prev.map(m => m.id === assistantId ? { ...m, content: assistantContent } : m)
-                  );
-                    if (word.trim().length > 0) {
-                      await new Promise(resolve => setTimeout(resolve, 30));
-                    }
-
+                // Character-by-character streaming for smooth display with batch updates
+                const batch = [];
+                for (const char of part.text) {
+                  assistantContent += char;
+                  batch.push(char);
+                  
+                  // Batch updates every 1-2 characters for performance
+                  if (batch.length >= 1) {
+                    await new Promise(resolve => {
+                      requestAnimationFrame(() => {
+                        setMessages((prev) => 
+                          prev.map(m => m.id === assistantId ? { ...m, content: assistantContent } : m)
+                        );
+                        resolve(null);
+                      });
+                    });
+                    batch.length = 0;
+                  }
+                  
+                  // 5ms delay per character for smooth typing effect
+                  await new Promise(resolve => setTimeout(resolve, 5));
                 }
               }
             }
