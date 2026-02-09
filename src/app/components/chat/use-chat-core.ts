@@ -295,16 +295,12 @@ export function useChatCore({
 
         for await (const part of stream) {
           if (part.type === 'text') {
-            const words = part.text.split(/(\s+)/);
-            for (const word of words) {
-              assistantContent += word;
+            for (const char of part.text) {
+              assistantContent += char;
               setMessages((prev) => 
                 prev.map(m => m.id === assistantId ? { ...m, content: assistantContent } : m)
               );
-                  if (word.trim().length > 0) {
-                    await new Promise(resolve => setTimeout(resolve, 30));
-                  }
-
+              await new Promise(resolve => setTimeout(resolve, 5));
             }
           }
         }

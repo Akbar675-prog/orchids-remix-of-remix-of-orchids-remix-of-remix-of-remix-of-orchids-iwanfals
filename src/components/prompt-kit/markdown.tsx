@@ -893,7 +893,10 @@ const MemoizedMarkdownBlock = memo(
     )
   },
   function propsAreEqual(prevProps, nextProps) {
-    return prevProps.content === nextProps.content
+    // Only re-render if content has significant changes (every 5+ characters during streaming)
+    if (prevProps.content === nextProps.content) return true
+    const diff = Math.abs(nextProps.content.length - prevProps.content.length)
+    return diff < 5
   }
 )
 
@@ -908,6 +911,11 @@ MemoizedMarkdownBlock.displayName = "MemoizedMarkdownBlock"
     }: MarkdownProps) {
       const generatedId = useId()
       const blockId = id ?? generatedId
+      
+      // Debounce content updates during streaming to reduce re-renders
+      const debouncedRef = useRef<string>("")
+      const renderTimerRef = useRef<NodeJS.Timeout | null>(null)
+      const [renderedContent, setRenderedContent] = useRef(children).value || children
       
       // Support for /text/ as italics (alternative)
         const processedChildren = useMemo(() => {

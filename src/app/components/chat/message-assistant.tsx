@@ -9,7 +9,7 @@ import { TTS_VOICES } from "@/lib/user-preference-store/utils"
 import { cn } from "@/lib/utils"
 import type { Message as MessageAISDK } from "@ai-sdk/react"
 import { ArrowClockwise, Check, Copy, Pause, SpeakerHigh, ThumbsDown, ThumbsUp } from "@phosphor-icons/react"
-import { useCallback, useRef, useState } from "react"
+import { memo, useCallback, useRef, useState } from "react"
 import { getSources } from "./get-sources"
 import { QuoteButton } from "./quote-button"
 import { Reasoning } from "./reasoning"
@@ -42,7 +42,7 @@ type MessageAssistantProps = {
   messageGroupId?: string | null
 }
 
-export function MessageAssistant({
+function MessageAssistantComponent({
   children,
   isLast,
   hasScrollAnchor,
@@ -464,3 +464,14 @@ export function MessageAssistant({
     </Message>
   )
 }
+
+export const MessageAssistant = memo(MessageAssistantComponent, (prevProps, nextProps) => {
+  // Skip re-render if only the "data" array reference changed (during streaming)
+  // but content and status are the same
+  return (
+    prevProps.children === nextProps.children &&
+    prevProps.status === nextProps.status &&
+    prevProps.isLast === nextProps.isLast &&
+    prevProps.messageId === nextProps.messageId
+  )
+})

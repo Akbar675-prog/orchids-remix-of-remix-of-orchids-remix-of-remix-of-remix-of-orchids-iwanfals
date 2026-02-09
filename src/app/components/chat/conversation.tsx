@@ -6,7 +6,7 @@ import { Loader } from "@/components/prompt-kit/loader"
 import { ScrollButton } from "@/components/prompt-kit/scroll-button"
 import { ExtendedMessageAISDK } from "@/lib/chat-store/messages/api"
 import { Message as MessageType } from "@ai-sdk/react"
-import { useRef } from "react"
+import { memo, useRef } from "react"
 import { Message } from "./message"
 
 type ConversationProps = {
@@ -20,7 +20,7 @@ type ConversationProps = {
   data?: any[]
 }
 
-export function Conversation({
+function ConversationComponent({
   messages,
   status = "ready",
   onDelete,
@@ -98,3 +98,15 @@ export function Conversation({
     </div>
   )
 }
+
+export const Conversation = memo(ConversationComponent, (prevProps, nextProps) => {
+  // Only re-render if messages content or status changed significantly
+  if (prevProps.status !== nextProps.status) return false
+  if (prevProps.messages.length !== nextProps.messages.length) return false
+  
+  // Check only the last message's content (where streaming happens)
+  const prevLastMsg = prevProps.messages[prevProps.messages.length - 1]
+  const nextLastMsg = nextProps.messages[nextProps.messages.length - 1]
+  
+  return prevLastMsg?.id === nextLastMsg?.id && prevLastMsg?.content === nextLastMsg?.content
+})
